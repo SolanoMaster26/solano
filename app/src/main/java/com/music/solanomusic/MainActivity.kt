@@ -166,8 +166,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import com.music.solanomusic.data.model.durationMillis
 import com.music.solanomusic.data.scrobbling.LastFM
+import com.music.solanomusic.data.settings.AppLook
 import com.music.solanomusic.data.settings.AppSettings
 import com.music.solanomusic.data.settings.BitPerfectMode
+import com.music.solanomusic.ui.classic.ClassicBottomBar
+import com.music.solanomusic.ui.classic.ClassicHomeScreen
+import com.music.solanomusic.ui.classic.ClassicMiniPlayer
+import com.music.solanomusic.ui.classic.ClassicTab
 import com.music.solanomusic.ui.AddonBlockedAlert
 import com.music.solanomusic.data.settings.LibrarySort
 import com.music.solanomusic.data.settings.ThemeMode
@@ -919,6 +924,7 @@ private fun SolanoMusicApp(
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
+    val appLook by AppSettings.appLook.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
@@ -3624,7 +3630,28 @@ private fun SolanoMusicApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
+                            TAB_HOME -> if (appLook == AppLook.CLASSIC) ClassicHomeScreen(
+                                state = visibleHomeState,
+                                listState = homeListState,
+                                contentPadding = listPadding,
+                                onRetry = viewModel::loadHome,
+                                onItemClick = { item, shelfTitle ->
+                                    val song = shelfSong(item)
+                                    val browseId = item.browseId
+                                    when {
+                                        song != null -> playRadio(
+                                            song,
+                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                        )
+                                        browseId != null -> viewModel.openDetail(
+                                            browseId = browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        )
+                                    }
+                                },
+                            ) else HomeScreen(
                                 state = visibleHomeState,
                                 listState = homeListState,
                                 currentSong = player.song,
@@ -4458,7 +4485,44 @@ private fun SolanoMusicApp(
                 }
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
-                if (glassActive) Column(
+                if (appLook == AppLook.CLASSIC) Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                ) {
+                    QueueActionNoticeHost(queueNotice)
+                    player.song?.let { song ->
+                        ClassicMiniPlayer(
+                            song = song,
+                            isPlaying = player.isPlaying,
+                            isLoading = playPauseBusy,
+                            onPlayPause = { togglePlayPause() },
+                            onNext = { controller?.seekToNextMediaItem() },
+                            onExpand = if (reducePlayerMotion) {
+                                { showNowPlaying = true }
+                            } else {
+                                playerSheetMotion::open
+                            },
+                        )
+                    }
+                    ClassicBottomBar(
+                        selected = when (selectedTab) {
+                            TAB_HOME -> ClassicTab.HOME
+                            TAB_SEARCH -> ClassicTab.SEARCH
+                            TAB_LIBRARY -> ClassicTab.LIBRARY
+                            else -> null
+                        },
+                        onSelect = { tab ->
+                            val index = when (tab) {
+                                ClassicTab.HOME -> TAB_HOME
+                                ClassicTab.SEARCH -> TAB_SEARCH
+                                ClassicTab.LIBRARY -> TAB_LIBRARY
+                            }
+                            if (index == selectedTab) onActiveTabTap() else onTabSelected(index)
+                        },
+                    )
+                } else if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)

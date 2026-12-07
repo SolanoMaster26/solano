@@ -133,6 +133,14 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
+ * Which layout the app is drawn in. [ORIGINAL] is SolanoMusic's own; [CLASSIC] is the
+ * Spotify-style shell (bottom bar, mini player, Home) adapted from Orpheon's Classic look.
+ */
+enum class AppLook(val label: String) {
+    ORIGINAL("Original"), CLASSIC("Classic")
+}
+
+/**
  * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
  * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
  * app shipped with before that, every weight its own and spaced tight.
@@ -445,6 +453,8 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
+    /** The layout in force; see [AppLook]. */
+    val appLook = MutableStateFlow(AppLook.ORIGINAL)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
     val customFontPath = MutableStateFlow<String?>(null)
 
@@ -1155,6 +1165,9 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
+        appLook.value = runCatching {
+            AppLook.valueOf(prefs.getString(KEY_APP_LOOK, null) ?: AppLook.ORIGINAL.name)
+        }.getOrDefault(AppLook.ORIGINAL)
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
@@ -1633,6 +1646,11 @@ object AppSettings {
     fun setThemeMode(value: ThemeMode) {
         themeMode.value = value
         prefs.edit().putString(KEY_THEME, value.name).apply()
+    }
+
+    fun setAppLook(value: AppLook) {
+        appLook.value = value
+        prefs.edit().putString(KEY_APP_LOOK, value.name).apply()
     }
 
     fun setAppFont(value: AppFont) {
@@ -2689,6 +2707,7 @@ object AppSettings {
     private const val KEY_EQ_BANDS = "equalizer_bands"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
+    private const val KEY_APP_LOOK = "app_look"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_CUSTOM_FONT_PATH = "custom_font_path"
     private const val KEY_AUTOPLAY = "autoplay"
