@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -1586,6 +1587,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
         loadHome()
+        viewModelScope.launch {
+            // Turning the block on or off, or signing in to Spotify, rebuilds Home. drop(1): the
+            // value at start is what loadHome() above already used.
+            combine(AppSettings.showSpotifyOnHome, AppSettings.spotifySpdcToken) { on, cookie ->
+                on && cookie.isNotBlank()
+            }.distinctUntilChanged().drop(1).collect { loadHome() }
+        }
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
@@ -1873,6 +1881,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
         loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
+            launch { publishSpotifyHome(identity, generation) }
             launch {
                 try {
                     YtMusicRepository.home()
@@ -2018,6 +2027,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
         identity == listenerKey() && generation == homeLoadGeneration.get()
 
+    /**
+     * The "From Spotify" block on Home: the account's own Spotify home (Daily Mix, Discover Weekly,
+     * Release Radar...), one shelf per Spotify row, each card opening as an ordinary playlist page
+     * whose songs play through YouTube Music. Nothing happens unless the listener turned it on in
+     * the Spotify page and is signed in to Spotify. [generation] is the Home load this belongs to,
+     * when there is one; a newer load makes it stale.
+     */
+    private suspend fun publishSpotifyHome(identity: String?, generation: Long? = null) {
+        if (!AppSettings.showSpotifyOnHome.value || AppSettings.spotifySpdcToken.value.isBlank()) return
+        val sections = try {
+            SpotifyLibrary.home()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SolanoMusic", "spotify home failed: ${e.message}")
+            return
+        }
+        if (identity != listenerKey()) return
+        if (generation != null && generation != homeLoadGeneration.get()) return
+        val label = text(R.string.spotify_from_spotify)
+        val shelves = sections.map { section ->
+            HomeShelf(
+                title = section.title,
+                subtitle = label,
+                items = section.playlists.map { playlist ->
+                    ShelfItem(
+                        title = playlist.name,
+                        subtitle = playlist.owner.orEmpty(),
+                        thumbnailUrl = playlist.imageUrl,
+                        videoId = null,
+                        browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                    )
+                },
+            )
+        }
+        if (shelves.isNotEmpty()) publishHomeShelves(shelves, prepend = true)
+    }
+
     private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
         val existing = (_home.value as? UiState.Success)?.data.orEmpty()
         if (prepend) {
@@ -2048,6 +2095,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val shelves = feed.shelves.withoutRepeatsOf(emptyList())
                 .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
             if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
+            // The feed above replaced every shelf, the Spotify ones too.
+            viewModelScope.launch { publishSpotifyHome(identity) }
         }
         recent?.await()?.onSuccess { shelf ->
             if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }

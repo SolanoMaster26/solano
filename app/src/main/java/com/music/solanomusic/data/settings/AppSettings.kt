@@ -870,6 +870,9 @@ object AppSettings {
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
 
+    /** Whether Home carries a "From Spotify" block: the account's Spotify home, as playlist rows. */
+    val showSpotifyOnHome = MutableStateFlow(false)
+
     // ── Discord Rich Presence ───────────────────────────────────────────
 
     /**
@@ -1277,6 +1280,7 @@ object AppSettings {
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
+        showSpotifyOnHome.value = prefs.getBoolean(KEY_SHOW_SPOTIFY_ON_HOME, false)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
@@ -2172,6 +2176,11 @@ object AppSettings {
         prefs.edit().putString(KEY_LASTFM_ENDPOINT, value).apply()
     }
 
+    fun setShowSpotifyOnHome(value: Boolean) {
+        showSpotifyOnHome.value = value
+        prefs.edit().putBoolean(KEY_SHOW_SPOTIFY_ON_HOME, value).apply()
+    }
+
     fun setSpotifySpdcToken(value: String) {
         spotifySpdcToken.value = value
         putSecret(KEY_SPOTIFY_SPDC_TOKEN, value)
@@ -2729,6 +2738,7 @@ object AppSettings {
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
     private const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
+    private const val KEY_SHOW_SPOTIFY_ON_HOME = "show_spotify_on_home"
     private const val KEY_SPOTIFY_CANVAS_AUTO_HIDE = "spotify_canvas_auto_hide"
     private const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
