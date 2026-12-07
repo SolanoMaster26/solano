@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.solanomusic.R
 import com.music.solanomusic.data.settings.AppSettings
+import com.music.solanomusic.data.spotify.SpotifyHomeSection
 import com.music.solanomusic.data.spotify.SpotifyLibrary
 import com.music.solanomusic.data.spotify.SpotifyPlaylist
 import com.music.solanomusic.data.spotify.SpotifyTrack
@@ -60,13 +63,16 @@ fun SpotifyLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val showOnHome by AppSettings.showSpotifyOnHome.collectAsStateWithLifecycle()
     var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+    var sections by remember { mutableStateOf<List<SpotifyHomeSection>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cookie) {
         if (cookie.isBlank()) {
             playlists = emptyList()
+            sections = emptyList()
             error = null
             return@LaunchedEffect
         }
@@ -76,6 +82,9 @@ fun SpotifyLibraryScreen(
             .onSuccess { playlists = it }
             .onFailure { error = it.message }
         loading = false
+        // The account's Spotify home (Daily Mix, Discover Weekly...) comes after the
+        // playlists, and a failure here only leaves its rows out.
+        runCatching { SpotifyLibrary.home() }.onSuccess { sections = it }
     }
 
     LazyColumn(
@@ -120,6 +129,20 @@ fun SpotifyLibraryScreen(
                 }
             }
         } else {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.spotify_show_on_home),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = showOnHome, onCheckedChange = AppSettings::setShowSpotifyOnHome)
+                }
+            }
             if (loading) {
                 item {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -136,6 +159,19 @@ fun SpotifyLibraryScreen(
                     )
                 }
             }
+            items(sections, key = { "section:" + it.title }) { section ->
+                SpotifySectionRow(section = section, onOpenPlaylist = onOpenPlaylist)
+            }
+            if (playlists.isNotEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.spotify_your_playlists),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+            }
             items(playlists, key = { it.id }) { item ->
                 LibraryRow(
                     title = item.name,
@@ -143,6 +179,58 @@ fun SpotifyLibraryScreen(
                     imageUrl = item.imageUrl,
                     onClick = { onOpenPlaylist(item) },
                 )
+            }
+        }
+    }
+}
+
+/** One row of the account's Spotify home: its title and a scrolling line of playlist cards. */
+@Composable
+private fun SpotifySectionRow(
+    section: SpotifyHomeSection,
+    onOpenPlaylist: (SpotifyPlaylist) -> Unit,
+) {
+    Column(Modifier.padding(top = 12.dp)) {
+        Text(
+            text = section.title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(section.playlists, key = { it.id }) { playlist ->
+                Column(
+                    modifier = Modifier
+                        .width(140.dp)
+                        .clickable { onOpenPlaylist(playlist) },
+                ) {
+                    AsyncImage(
+                        model = playlist.imageUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(140.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    playlist.owner?.takeIf { it.isNotBlank() }?.let { owner ->
+                        Text(
+                            text = owner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }

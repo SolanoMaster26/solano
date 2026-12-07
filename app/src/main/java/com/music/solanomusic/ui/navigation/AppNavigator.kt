@@ -29,6 +29,9 @@ sealed interface AppRoute {
     data object History : AppRoute
     data object Discord : AppRoute
     data object Spotify : AppRoute
+
+    /** Home's "Solano YT" card: the whole YouTube Music feed, on a page of its own. */
+    data object SolanoYt : AppRoute
     data object Downloads : AppRoute
 
     /** Settings → Backup and Restore → Google Drive backup. */

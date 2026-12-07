@@ -200,6 +200,8 @@ import com.music.solanomusic.ui.screens.EqualizerScreen
 import com.music.solanomusic.ui.screens.HistoryScreen
 import com.music.solanomusic.ui.screens.LibraryReplayEntry
 import com.music.solanomusic.ui.screens.libraryDeviceItems
+import com.music.solanomusic.ui.screens.LibraryLink
+import com.music.solanomusic.ui.screens.SOLANO_YT_BROWSE_ID
 import com.music.solanomusic.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.solanomusic.ui.screens.libraryLinks
 import com.music.solanomusic.ui.screens.CACHE_FOLDER_BROWSE_ID
@@ -310,6 +312,7 @@ import com.music.solanomusic.ui.screens.SegmentedControl
 import com.music.solanomusic.ui.components.SearchField
 import com.music.solanomusic.sharedui.resources.Res as SharedRes
 import com.music.solanomusic.sharedui.resources.search_hint
+import com.music.solanomusic.sharedui.resources.spotify_logo
 import com.music.solanomusic.sharedui.resources.search_addons_hint
 import com.music.solanomusic.sharedui.resources.search_library_hint
 import com.music.solanomusic.ui.components.TopBarDownloadButton
@@ -935,6 +938,24 @@ private fun SolanoMusicApp(
             homeState
         }
     }
+    // Home itself is two links: the whole YouTube Music feed lives on the Solano YT
+    // page, and Spotify on its own page, shown only once it is switched on there.
+    val showSpotifyOnHome by AppSettings.showSpotifyOnHome.collectAsStateWithLifecycle()
+    val spotifyCookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val solanoYtLabel = stringResource(R.string.solano_yt)
+    val solanoSpotifyLabel = stringResource(R.string.solano_spotify)
+    val homeHubs = remember(showSpotifyOnHome, spotifyCookie, solanoYtLabel, solanoSpotifyLabel) {
+        fun hub(title: String, browseId: String, icon: androidx.compose.ui.graphics.vector.ImageVector) = LibraryLink(
+            item = ShelfItem(title = title, subtitle = "", thumbnailUrl = null, videoId = null, browseId = browseId),
+            icon = icon,
+        )
+        listOfNotNull(
+            hub(solanoYtLabel, SOLANO_YT_BROWSE_ID, SolanoMusicIcons.MusicNote),
+            hub(solanoSpotifyLabel, SPOTIFY_BROWSE_ID, SolanoMusicIcons.MusicNote)
+                .copy(logo = SharedRes.drawable.spotify_logo)
+                .takeIf { showSpotifyOnHome && spotifyCookie.isNotBlank() },
+        )
+    }
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
     val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
@@ -1306,6 +1327,7 @@ private fun SolanoMusicApp(
     }
 
     val homeListState = rememberLazyListState()
+    val solanoYtListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
@@ -1325,6 +1347,7 @@ private fun SolanoMusicApp(
     // Pull-to-refresh: the drag lives with the feed, but the indicator is the
     // line under the top bar, so the state has to be visible to both.
     val homePull = rememberPullToRefreshState()
+    val solanoYtPull = rememberPullToRefreshState()
     val explorePull = rememberPullToRefreshState()
     val libraryPull = rememberPullToRefreshState()
     val mixesPull = rememberPullToRefreshState()
@@ -3225,6 +3248,43 @@ private fun SolanoMusicApp(
                                 listState = replayListState,
                                 landingPage = replayLandingPage,
                             )
+                        } else if (pageRoute == AppRoute.SolanoYt) {
+                            // The same feed Home used to draw, on a page of its own.
+                            HomeScreen(
+                                state = visibleHomeState,
+                                listState = solanoYtListState,
+                                currentSong = player.song,
+                                isPlaying = player.isPlaying,
+                                title = null,
+                                signedIn = signedIn,
+                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onItemClick = { item, shelfTitle ->
+                                    val song = shelfSong(item)
+                                    val browseId = item.browseId
+                                    when {
+                                        song != null -> playRadio(
+                                            song,
+                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                        )
+                                        browseId != null -> viewModel.openDetail(
+                                            browseId = browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        )
+                                    }
+                                },
+                                onItemLongPress = onShelfLongPress,
+                                onRetry = viewModel::loadHome,
+                                refreshing = MainViewModel.Feed.HOME in refreshing,
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                                pullState = solanoYtPull,
+                                contentPadding = listPadding,
+                                onLoadMore = viewModel::loadMoreHome,
+                                loadingMore = homeLoadingMore,
+                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
+                                artworkMotion = artworkMotion,
+                            )
                         } else if (pageRoute == AppRoute.Spotify) {
                             SpotifyLibraryScreen(
                                 onOpenPlaylist = { playlist ->
@@ -3657,9 +3717,14 @@ private fun SolanoMusicApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
                                 pullState = homePull,
                                 contentPadding = listPadding,
-                                onLoadMore = viewModel::loadMoreHome,
-                                loadingMore = homeLoadingMore,
-                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
+                                // The feed is paged and skeletoned on the Solano YT page.
+                                hubs = homeHubs,
+                                onHubClick = { hub ->
+                                    when (hub.browseId) {
+                                        SOLANO_YT_BROWSE_ID -> navigator.push(AppRoute.SolanoYt)
+                                        SPOTIFY_BROWSE_ID -> navigator.push(AppRoute.Spotify)
+                                    }
+                                },
                                 topPicks = topPicks,
                                 topPicksLoading = topPicksLoading,
                                 listenerName = account?.name,
@@ -4058,6 +4123,7 @@ private fun SolanoMusicApp(
                 FrostedTopBar(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
+                        AppRoute.SolanoYt -> stringResource(R.string.solano_yt)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.history)

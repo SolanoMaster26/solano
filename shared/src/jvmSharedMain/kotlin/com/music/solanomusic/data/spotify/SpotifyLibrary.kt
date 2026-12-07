@@ -40,6 +40,12 @@ data class SpotifyTrack(
     val imageUrl: String?,
 )
 
+/** One row of the account's Spotify home ("Made for you", "Jump back in"...): its title and its playlists. */
+data class SpotifyHomeSection(
+    val title: String,
+    val playlists: List<SpotifyPlaylist>,
+)
+
 object SpotifyLibrary {
     /** The web player's bearer, and its client token when there is one. */
     class Tokens(val bearer: String, val clientToken: String?)
@@ -57,8 +63,11 @@ object SpotifyLibrary {
     var auth: Auth? = null
 
     private const val GQL = "https://api-partner.spotify.com/pathfinder/v2/query"
-    private const val LIBRARY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
-    private const val PLAYLIST = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
+    // Hashes as the community registry listed them on 2026-11-30 (see HASHES_URL). Spotify rotates
+    // them without notice, so [hashes] replaces these with the registry's current ones once a day.
+    private const val LIBRARY = "390c78e5b951029bad359785e69b07b536a509c581cbcd0aded5e5067f187455"
+    private const val PLAYLIST = "21ea11a6ac75a5f3e01fd365d29c18e0a4a8b7dc09f89bbb5d73910190c6acaf"
+    private const val HOME = "5fb7da7a03ee2776c0670856609cb85a189a3cecc36cc160b91cde79063b9cf1"
     /** The pseudo-playlist id for the Liked Songs collection, which has no playlist uri. */
     const val LIKED_ID = "liked"
     /** Spotify's own Liked Songs artwork, the purple heart; the collection has no cover of its own. */
@@ -70,6 +79,23 @@ object SpotifyLibrary {
             "Chrome/122.0.0.0 Safari/537.36"
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
+
+    /**
+     * The account's home as open.spotify.com shows it — Daily Mix, Discover Weekly, Release Radar and
+     * the rest — keeping only the playlists in it. Albums and artists are left out: this app opens
+     * Spotify playlists only.
+     */
+    suspend fun home(): List<SpotifyHomeSection> = withContext(Dispatchers.IO) {
+        val variables = buildJsonObject {
+            put("homeEndUserIntegration", "INTEGRATION_WEB_PLAYER")
+            put("timeZone", java.util.TimeZone.getDefault().id)
+            put("sp_t", "")
+            put("facet", "")
+            put("sectionItemsLimit", 10)
+            put("includeEpisodeContentRatingsV2", false)
+        }
+        parseHomePage(gql("home", HOME, variables, authHeaders()))
+    }
 
     /** Every playlist in the library, however many pages it takes. */
     suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
@@ -187,7 +213,50 @@ object SpotifyLibrary {
         }
     }
 
+    /** Hash registry kept up to date by the Meld project (GPL-3.0); only the 64-hex hashes are read from it. */
+    private const val HASHES_URL = "https://francescograzioso.github.io/Meld/spotify-gql-hashes.json"
+    private const val HASHES_TTL_MS = 24L * 60 * 60 * 1000
+    private val TRACKED_OPERATIONS = setOf("libraryV3", "fetchPlaylist", "fetchLibraryTracks", "home")
+    private val HASH_FORMAT = Regex("[0-9a-f]{64}")
+    private val hashes = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile
+    private var hashesFetchedAt = 0L
+
+    /** Reads the registry at most once a day (or now, when [force]); on any failure the hashes in use stay. */
+    private fun refreshHashes(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - hashesFetchedAt < HASHES_TTL_MS) return
+        hashesFetchedAt = now
+        runCatching {
+            val request = Request.Builder().url(HASHES_URL).header("User-Agent", USER_AGENT).build()
+            val text = Http.client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) response.body?.string().orEmpty() else ""
+            }
+            val operations = json.parseToJsonElement(text).jsonObject["operations"]?.jsonObject
+            operations?.forEach { (name, entry) ->
+                val hash = entry.jsonObject["hash"]?.jsonPrimitive?.contentOrNull
+                if (name in TRACKED_OPERATIONS && hash != null && HASH_FORMAT.matches(hash)) hashes[name] = hash
+            }
+        }
+    }
+
     private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
+        refreshHashes()
+        val used = hashes[operation] ?: hash
+        return try {
+            gqlOnce(operation, used, variables, headers)
+        } catch (e: IllegalStateException) {
+            // Spotify answers an unknown hash with PersistedQueryNotFound: ask the registry again, and
+            // try once more if it knows a different one.
+            if (e.message?.contains("PersistedQueryNotFound") != true) throw e
+            refreshHashes(force = true)
+            val fresh = hashes[operation]
+            if (fresh == null || fresh == used) throw e
+            gqlOnce(operation, fresh, variables, headers)
+        }
+    }
+
+    private fun gqlOnce(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
         val body = buildJsonObject {
             put("variables", variables)
             put("operationName", operation)
@@ -239,6 +308,39 @@ internal fun parsePlaylistPage(root: JsonObject): Triple<List<SpotifyPlaylist>, 
         )
     }
     return Triple(items, library.int("totalCount") ?: rawItems.size, rawItems.size)
+}
+
+/**
+ * The playlists of each home section, as `data.home.sectionContainer.sections`. Sections without a
+ * title or without a playlist are dropped. Reading follows Meld's (GPL-3.0) parser for the same query.
+ */
+internal fun parseHomePage(root: JsonObject): List<SpotifyHomeSection> {
+    val sections = root.obj("data")?.obj("home")?.obj("sectionContainer")?.obj("sections")?.arr("items")
+        ?: throw IllegalStateException("Spotify home response was empty")
+    return sections.mapNotNull { element ->
+        val section = element.jsonObject
+        val titleObject = section.obj("data")?.obj("title")
+        val title = titleObject?.str("transformedLabel")
+            ?: titleObject?.str("translatedBaseText")
+            ?: titleObject?.str("text")
+        if (title.isNullOrBlank()) return@mapNotNull null
+        val playlists = section.obj("sectionItems")?.arr("items").orEmpty().mapNotNull { item ->
+            val content = item.jsonObject.obj("content") ?: return@mapNotNull null
+            if (content.str("__typename") != "PlaylistResponseWrapper") return@mapNotNull null
+            val data = content.obj("data") ?: return@mapNotNull null
+            val uri = data.str("uri") ?: return@mapNotNull null
+            val name = data.str("name").orEmpty()
+            if (name.isBlank()) return@mapNotNull null
+            SpotifyPlaylist(
+                id = uri.substringAfterLast(":"),
+                name = name,
+                owner = data.obj("ownerV2")?.obj("data")?.str("name"),
+                imageUrl = data.obj("images")?.arr("items")?.firstOrNull()?.jsonObject
+                    ?.arr("sources")?.firstOrNull()?.jsonObject?.str("url"),
+            )
+        }
+        if (playlists.isEmpty()) null else SpotifyHomeSection(title, playlists)
+    }
 }
 
 /** The tracks kept, the playlist's total, and how many entries the page held before filtering. */

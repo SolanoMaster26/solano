@@ -30,6 +30,37 @@ class SpotifyLibraryTest {
     }
 
     @Test
+    fun homeKeepsPlaylistsAndDropsEverythingElse() {
+        val root = json.parseToJsonElement(
+            """
+            {"data":{"home":{"sectionContainer":{"sections":{"items":[
+              {"data":{"title":{"transformedLabel":"Made For You"}},"sectionItems":{"items":[
+                {"content":{"__typename":"PlaylistResponseWrapper","data":{
+                  "uri":"spotify:playlist:mix1","name":"Daily Mix 1",
+                  "ownerV2":{"data":{"name":"Spotify"}},
+                  "images":{"items":[{"sources":[{"url":"https://i.scdn.co/mix1"}]}]}}}},
+                {"content":{"__typename":"AlbumResponseWrapper","data":{"uri":"spotify:album:a1","name":"Album"}}}
+              ]}},
+              {"data":{"title":{"transformedLabel":"Albums only"}},"sectionItems":{"items":[
+                {"content":{"__typename":"AlbumResponseWrapper","data":{"uri":"spotify:album:a2","name":"Album 2"}}}
+              ]}},
+              {"data":{},"sectionItems":{"items":[
+                {"content":{"__typename":"PlaylistResponseWrapper","data":{"uri":"spotify:playlist:x","name":"No title"}}}
+              ]}}
+            ]}}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val sections = parseHomePage(root)
+        assertEquals(1, sections.size)
+        assertEquals("Made For You", sections.single().title)
+        val playlist = sections.single().playlists.single()
+        assertEquals("mix1", playlist.id)
+        assertEquals("Daily Mix 1", playlist.name)
+        assertEquals("Spotify", playlist.owner)
+        assertEquals("https://i.scdn.co/mix1", playlist.imageUrl)
+    }
+
+    @Test
     fun tracksReadTitleArtistAndDuration() {
         val root = json.parseToJsonElement(
             """

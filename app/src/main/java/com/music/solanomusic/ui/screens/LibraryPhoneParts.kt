@@ -135,6 +135,9 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
 
+/** Home's "Solano YT" card; it opens the YouTube Music feed page. */
+const val SOLANO_YT_BROWSE_ID = "app:solano-yt"
+
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"
 

@@ -155,6 +155,13 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    /**
+     * When set, Home shows these links (Solano YT, Solano Spotify) in place of the
+     * feed; the feed itself is drawn by the page [onHubClick] opens. [state] is still
+     * read for [LocalArtworkImages], so Top Picks waits for it as before.
+     */
+    hubs: List<LibraryLink>? = null,
+    onHubClick: (ShelfItem) -> Unit = {},
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -214,7 +221,9 @@ fun HomeScreen(
                     topPicks == null && topPicksLoading -> topPicksSkeleton()
                 }
             }
-            when (state) {
+            if (hubs != null) {
+                item(key = "hubs") { LibraryLinkList(links = hubs, onClick = onHubClick) }
+            } else when (state) {
                 is UiState.Loading -> {
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton()
