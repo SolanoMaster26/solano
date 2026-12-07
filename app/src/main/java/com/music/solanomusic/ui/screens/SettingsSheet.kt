@@ -173,6 +173,7 @@ import com.music.solanomusic.data.sources.DeviceCodecs
 import com.music.solanomusic.data.settings.AudioQuality
 import com.music.solanomusic.data.settings.DownloadQuality
 import com.music.solanomusic.data.settings.ThemeMode
+import com.music.solanomusic.data.settings.AppLook
 import com.music.solanomusic.data.settings.AppFont
 import com.music.solanomusic.data.settings.PlayerTheme
 import com.music.solanomusic.data.stats.Backup
@@ -276,6 +277,7 @@ fun SettingsScreen(
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val appLook by AppSettings.appLook.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
@@ -1141,6 +1143,19 @@ fun SettingsScreen(
             }
             row(stringResource(R.string.player_appearance), "player", "transport", "scrubber") {
                 SettingsRow(icon = Icons.Rounded.PlayCircle, title = stringResource(R.string.player_appearance), subtitle = stringResource(R.string.player_appearance_subtitle), onClick = { onOpenRoute(com.music.solanomusic.ui.navigation.AppRoute.SettingsPlayerLooks) })
+            }
+            row("Layout", "classic", "spotify", "orpheon", "original") {
+                SettingsRow(
+                    icon = Icons.Rounded.Apps,
+                    title = "Layout",
+                    subtitle = "Classic is a Spotify-style bottom bar, mini player and Home, adapted from Orpheon.",
+                )
+                SegmentedControl(
+                    options = AppLook.entries.map { it.label },
+                    selectedIndex = AppLook.entries.indexOf(appLook),
+                    onSelect = { AppSettings.setAppLook(AppLook.entries[it]) },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
             }
             val themeTitle = stringResource(R.string.theme)
             row(themeTitle, "dark mode", "light mode") {
